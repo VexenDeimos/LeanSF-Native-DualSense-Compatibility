@@ -7,6 +7,7 @@ class Hid {
 public:
     std::optional<Pad> poll();
     void reset() noexcept;
+    std::uint32_t transport() const noexcept {return length_==64?1u:length_==78?2u:0u;}
 private:
     bool open();
     void close() noexcept;

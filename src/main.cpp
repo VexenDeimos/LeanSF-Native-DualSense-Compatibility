@@ -1,5 +1,6 @@
 #include "SFSE/SFSE.h"
 #include "Hid.h"
+#include "SadMappedButtons.h"
 #include "MenuBridge.h"
 #include <Xinput.h>
 #include <bcrypt.h>
@@ -21,8 +22,29 @@ constexpr DWORD imageSize=0x166000,iat=0xdc718,importRva=0x141d5c,thunkRva=0x142
 constexpr std::array<unsigned char,6> stub={0xff,0x25,0x85,0xcc,0x00,0x00};
 std::atomic<GetState> original{nullptr};
 std::atomic<bool> installed{false};
-struct Runtime {std::mutex lock;leancompat::Hid input;leancompat::Packet packet;};
+struct Runtime {std::mutex lock;leancompat::Hid input;leancompat::Packet packet;std::uint32_t lastMapped{};};
 Runtime& runtime(){static auto* r=new Runtime;return *r;}
+// Optional SAD mapping interface: diagnostics only, V1 ABI unchanged.
+std::uint32_t readSadMappedButtons(std::uint32_t transport) noexcept {
+    static unsigned last=0xFFFFFFFFu; // serialized by Runtime.lock
+    const auto note=[transport](unsigned status) noexcept {
+        const auto key=(transport<<8u)|status;
+        if(key==last)return;
+        last=key;
+        try {
+            constexpr const char* names[]={"UNKNOWN_TRANSPORT","MODULE_NOT_FOUND","EXPORT_NOT_FOUND","EXPORT_RESOLVED"};
+            REX::INFO("LeanSF compatibility B5: SAD query transport={} status={}",transport,names[status]);
+        } catch (...) {}
+    };
+    if(!transport){note(0);return 0;}
+    const auto mod=GetModuleHandleW(L"StarfieldDualSense.dll");
+    if(!mod){note(1);return 0;}
+    using Query=std::uint32_t(*)(std::uint32_t) noexcept;
+    const auto query=reinterpret_cast<Query>(GetProcAddress(mod,"SAD_GetMappedControllerButtonsV1"));
+    if(!query){note(2);return 0;}
+    note(3);
+    return query(transport);
+}
 DWORD WINAPI translated(DWORD slot,XINPUT_STATE* state) noexcept {
     auto f=original.load(std::memory_order_acquire);if(!f)return ERROR_DEVICE_NOT_CONNECTED;
     const auto result=f(slot,state);
@@ -32,7 +54,15 @@ DWORD WINAPI translated(DWORD slot,XINPUT_STATE* state) noexcept {
         bool absent=result==ERROR_DEVICE_NOT_CONNECTED;
         if(absent)for(DWORD i=1;i<4;++i){XINPUT_STATE other{};if(f(i,&other)!=ERROR_DEVICE_NOT_CONNECTED){absent=false;break;}}
         if(!leancompat::canSupply(slot,result==ERROR_DEVICE_NOT_CONNECTED,absent)){r.input.reset();r.packet.invalidate();leancompat::menuSample(std::nullopt);return result;}
-        auto p=r.input.poll();leancompat::menuSample(p);if(!p){r.packet.invalidate();return result;}
+        auto p=r.input.poll();
+        if(!p){leancompat::menuSample(std::nullopt);r.packet.invalidate();r.lastMapped=0;return result;}
+        const auto mapped=readSadMappedButtons(r.input.transport());
+        if(mapped!=r.lastMapped){
+            REX::INFO("LeanSF compatibility: SAD logical mapped controller bits 0x{:04X}",mapped);
+            r.lastMapped=mapped;
+        }
+        p->buttons=leancompat::mergeSadMappedButtons(p->buttons,mapped);
+        leancompat::menuSample(p);
         XINPUT_STATE x{};x.dwPacketNumber=r.packet.update(*p);
         x.Gamepad.wButtons=p->buttons;x.Gamepad.bLeftTrigger=p->lt;x.Gamepad.bRightTrigger=p->rt;
         x.Gamepad.sThumbLX=p->lx;x.Gamepad.sThumbLY=p->ly;x.Gamepad.sThumbRX=p->rx;x.Gamepad.sThumbRY=p->ry;
@@ -90,6 +120,7 @@ void message(SFSE::MessagingInterface::Message* m){
 }
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse){
     if(!sfse)return false;SFSE::Init(sfse);
+    REX::INFO("LeanSF compatibility B5: SAD companion query diagnostics ACTIVE");
     if(sfse->RuntimeVersion()!=SFSE::RUNTIME_SF_1_16_244){REX::WARN("LeanSF compatibility: unsupported game runtime; inactive");return true;}
     if(const auto* m=SFSE::GetMessagingInterface();!m||!m->RegisterListener(message))REX::WARN("LeanSF compatibility: messaging unavailable");return true;
 }

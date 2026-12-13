@@ -1,10 +1,12 @@
 # LeanSF Native DualSense Compatibility
 
-**v1.0.0 | Initial public release**
+**v1.0.1 | Optional SAD Edge mapping integration**
 
 Standalone SFSE companion plugin for [Manual Leaning And Weapon Inspect (LeanSF)](https://www.nexusmods.com/starfield/mods/18955) 2.7.1. Adds native DualSense and DualSense Edge input, PlayStation prompts, and context-aware weapon modification controls without replacing the original mod. SAD is optional for native USB; native Bluetooth requires [Starfield Advanced DualSense (SAD)](https://github.com/VexenDeimos/Starfield-Advanced-DualSense).
 
 ## Features
+
+- Optional runtime integration with SAD builds exposing the V1 mapped-controller interface. Without SAD, or with an older SAD build, the original physical controller path is retained. No additional DLL dependency is introduced.
 
 - Native controller translation scoped to LeanSF, without Steam Input, DSX, virtual Xbox controllers, or simulated keyboard input.
 - Lean while aiming with D-pad Left/Right using the default bindings, without opening Favorites. Custom lean bindings and ADS settings remain under LeanSF's control.
@@ -61,9 +63,11 @@ This assigns R1 and enables the R1 prompt. Leave `[Inspect] iModifyLayout=1` for
 
 ## Validation and known limitations
 
-- The final development build v0.1.5 passed user-reported live testing with the standard DualSense without SAD, and with SAD and DualSense Edge. Cross/Circle and D-pad glyph flicker and Back/crouch overlap were reported resolved. v1.0.0 retains identical runtime source and awaits final Windows build/smoke test.
+- Internal SAD Build 5 testing passed all seven targeted checks on each of USB and Bluetooth with DualSense Edge, including mapped inspection and StarPhone coexistence. All 15 standalone USB regression checks passed on the v1.0.1 release DLL with SAD absent. The optional mapping interface is part of SAD v0.10.0 development and is not required for standalone USB operation.
+
+- The final development build v0.1.5 passed user-reported live testing with the standard DualSense without SAD, and with SAD and DualSense Edge. Cross/Circle and D-pad glyph flicker and Back/crouch overlap were reported resolved. The v1.0.1 release DLL passed native USB, Bluetooth through SAD, and DSX Xbox 360 emulation testing.
 - The R1 input and actual grid/row state transitions were verified in v0.1.4 logs. The tested Grendel's short part lists did not show a visible layout difference. A visibly multi-row list was not independently verified.
-- Bluetooth decoding is covered by portable tests; live Bluetooth transport was not separately confirmed in the final test report. Xbox/XInput hardware testing is outside scope; an available real/virtual XInput device takes precedence over the synthetic state scoped to LeanSF.
+- Bluetooth decoding is covered by portable tests and was hardware-tested with SAD Build 5 and DualSense Edge. Xbox/XInput hardware testing is outside scope; an available real/virtual XInput device takes precedence over the synthetic state scoped to LeanSF.
 - Only the exact reviewed LeanSF 2.7.1 DLL and Starfield runtime are supported. Unknown binaries leave the patch inactive. Other hook ownership may prevent the contextual hooks from activating. The synchronous glyph hook falls back to periodic reconciliation if its verified slot is unavailable.
 - D-pad navigation moves one step per press; holding does not repeat. Custom D-pad assignments for modify/select/back/layout take precedence. Payment dialogs are left to the original UI. Multi-button/unsupported bindings retain original prompts. Pure relative mouse movement may not switch prompts reliably until a PC key or mouse button is used.
 - Opening Favorites during ordinary inspection may end inspection (original behavior). The original middle mouse button perspective conflict is not addressed by this controller patch.
