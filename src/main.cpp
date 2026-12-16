@@ -16,10 +16,10 @@
 namespace {
 using GetState=DWORD(WINAPI*)(DWORD,XINPUT_STATE*);
 static_assert(sizeof(XINPUT_STATE)==16);
-constexpr char expected[]="360cf7ba2dce064352d94f3bf477664cdfdf5e265cfe9169eb51eee9b3140a2e";
-constexpr std::size_t fileSize=1390080;
-constexpr DWORD imageSize=0x166000,iat=0xdc718,importRva=0x141d5c,thunkRva=0x142608,nameRva=0x142970,stubRva=0xcfa8d;
-constexpr std::array<unsigned char,6> stub={0xff,0x25,0x85,0xcc,0x00,0x00};
+constexpr char expected[]="5f62a2ae9f7e416205b8eb80076696199b0a515107790bc93cdc80e044b6c5fc";
+constexpr std::size_t fileSize=1390592;
+constexpr DWORD imageSize=0x166000,iat=0xdc718,importRva=0x141ddc,thunkRva=0x142688,nameRva=0x1429f0,stubRva=0xcfd2d;
+constexpr std::array<unsigned char,6> stub={0xff,0x25,0xe5,0xc9,0x00,0x00};
 std::atomic<GetState> original{nullptr};
 std::atomic<bool> installed{false};
 struct Runtime {std::mutex lock;leancompat::Hid input;leancompat::Packet packet;std::uint32_t lastMapped{};};
@@ -33,7 +33,7 @@ std::uint32_t readSadMappedButtons(std::uint32_t transport) noexcept {
         last=key;
         try {
             constexpr const char* names[]={"UNKNOWN_TRANSPORT","MODULE_NOT_FOUND","EXPORT_NOT_FOUND","EXPORT_RESOLVED"};
-            REX::INFO("LeanSF compatibility B5: SAD query transport={} status={}",transport,names[status]);
+            REX::INFO("LeanSF compatibility: SAD query transport={} status={}",transport,names[status]);
         } catch (...) {}
     };
     if(!transport){note(0);return 0;}
@@ -111,7 +111,7 @@ bool install(){
     DWORD ignored{};if(!VirtualProtect(const_cast<void**>(slot),sizeof(void*),old,&ignored))REX::WARN("LeanSF compatibility: could not restore IAT protection");
     if(prev!=reinterpret_cast<void*>(byName)){REX::WARN("LeanSF compatibility: IAT changed; inactive");return false;}
     leancompat::prepareMenu(mod,bytes);
-    installed.store(true,std::memory_order_release);REX::INFO("LeanSF compatibility: verified LeanSF 2.7.1; scoped XInput bridge ACTIVE; no executable code patched");return true;
+    installed.store(true,std::memory_order_release);REX::INFO("LeanSF compatibility: verified LeanSF 2.7.2; scoped XInput bridge ACTIVE; no executable code patched");return true;
 }
 void message(SFSE::MessagingInterface::Message* m){
     if(!m||(m->type!=SFSE::MessagingInterface::kPostLoad&&m->type!=SFSE::MessagingInterface::kPostDataLoad)||installed.load(std::memory_order_acquire))return;
@@ -120,7 +120,7 @@ void message(SFSE::MessagingInterface::Message* m){
 }
 SFSE_PLUGIN_LOAD(const SFSE::LoadInterface* sfse){
     if(!sfse)return false;SFSE::Init(sfse);
-    REX::INFO("LeanSF compatibility B5: SAD companion query diagnostics ACTIVE");
+    REX::INFO("LeanSF compatibility: SAD companion query diagnostics ACTIVE");
     if(sfse->RuntimeVersion()!=SFSE::RUNTIME_SF_1_16_244){REX::WARN("LeanSF compatibility: unsupported game runtime; inactive");return true;}
     if(const auto* m=SFSE::GetMessagingInterface();!m||!m->RegisterListener(message))REX::WARN("LeanSF compatibility: messaging unavailable");return true;
 }

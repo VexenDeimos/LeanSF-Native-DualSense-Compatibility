@@ -12,10 +12,10 @@
 #undef ERROR
 namespace leancompat {
 namespace {
-// Exact LeanSF 2.7.1 binary/source correlation. See docs/binary-reference.md.
+// Exact LeanSF 2.7.2 binary reference. See docs/binary-reference.md.
 constexpr DWORD cfg=0x14d720, padEnabled=0x14d87c, left=0x14d880,right=0x14d884,adsOnly=0x14d888,adsAt=0x14d88c;
 constexpr DWORD inspect=0x14de66,modOn=0x14de6d,boxOn=0x14de67,confirm=0x14df8f,grid=0x14df8d,wheel=0x14def8,rowStep=0x14deec;
-constexpr DWORD leanOrig=0x14df48,leanThunk=0x8a110;
+constexpr DWORD leanOrig=0x14df48,leanThunk=0x8a320;
 constexpr DWORD gameSlot=0x4d095a8,gameThunk=0x1ebeff0;
 using Handler=void(*)(void*,const void*);
 std::atomic<std::uint8_t*> mod{nullptr};
@@ -23,7 +23,7 @@ std::atomic<Handler> chain{nullptr},game{nullptr},sneakOriginal{nullptr};
 std::atomic<bool> sneakActive{false};
 // Exact, version-pinned MSVC std::function target for ModUI::Frame's
 // [in] { Tick(in); } task only. Slot 2 is its void(void) invocation.
-constexpr DWORD tickVtable=0x103658,tickInvoke=0x934d0;
+constexpr DWORD tickVtable=0x1036e8,tickInvoke=0x93710;
 using TickCall=void(*)(void*);
 std::atomic<TickCall> originalTick{nullptr};
 std::atomic<bool> tickActive{false};
@@ -58,7 +58,7 @@ template<class T>T read(const void* p){T x{};std::memcpy(&x,p,sizeof x);return x
 bool flag(std::uint8_t* b,DWORD r){return _InterlockedCompareExchange8(reinterpret_cast<volatile char*>(b+r),0,0)!=0;}
 LONG atom32(std::uint8_t* b,DWORD r){return InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(b+r),0,0);}
 float atomicFloat(std::uint8_t* b,DWORD r){auto bits=atom32(b,r);float f;std::memcpy(&f,&bits,4);return f;}
-Bindings binds(std::uint8_t* b){return {read<int>(b+cfg+0x51c),read<int>(b+cfg+0x524),read<int>(b+cfg+0x528),read<int>(b+cfg+0x544)};}
+Bindings binds(std::uint8_t* b){return {read<int>(b+cfg+0x51c),read<int>(b+cfg+0x524),read<int>(b+cfg+0x528),read<int>(b+cfg+0x548)};}
 bool foreground(){DWORD pid{};GetWindowThreadProcessId(GetForegroundWindow(),&pid);return pid==GetCurrentProcessId();}
 bool recent(){auto s=stamp.load(std::memory_order_acquire);return s&&GetTickCount64()-s<=300;}
 void favorites(void* self,const void* ev){
@@ -210,11 +210,11 @@ bool installTickHook(std::uint8_t* b,std::span<const std::uint8_t> file){
     // callable's invocation thunk tail-jumps to Tick. Verify the live code
     // against the already SHA256-verified image; no instructions are written.
     constexpr std::array<std::pair<DWORD,DWORD>,4> spans{{
-        {0x58a3b,0x58a42},{0x58ab9,0x58abe},{0x84090,0x840a8},{0x934d0,0x934d9}}};
+        {0x58bfb,0x58c02},{0x58c79,0x58c7e},{0x842a0,0x842b8},{0x93710,0x93719}}};
     for(auto [start,end]:spans){auto off=start-0x1000+0x400;
         if(off+end-start>file.size()||!region(b+start,end-start,h,false,true)||std::memcmp(b+start,file.data()+off,end-start)!=0)return false;}
     auto* table=b+tickVtable;
-    constexpr std::array<DWORD,6> methods{0x92600,0x92600,tickInvoke,0x95990,0x92bb0,0x943f0};
+    constexpr std::array<DWORD,6> methods{0x92840,0x92840,tickInvoke,0x95bd0,0x92df0,0x94630};
     if(!region(table,methods.size()*sizeof(void*),h))return false;
     for(std::size_t i=0;i<methods.size();++i)
         if(read<void*>(table+i*sizeof(void*))!=b+methods[i]||!region(b+methods[i],1,h,false,true))return false;
@@ -252,12 +252,13 @@ void prepareMenu(HMODULE module,std::span<const std::uint8_t> file) noexcept {
     auto* b=reinterpret_cast<std::uint8_t*>(module);
     // These reviewed instructions have RIP-relative references, no absolute relocations.
     // Compare the live spans that establish handler, state, cursor and wheel semantics.
-    constexpr std::array<std::pair<DWORD,DWORD>,10> spans{{
-        {0x637ca,0x637db},{0x8a141,0x8a1b9},{0x8aa15,0x8aa20},{0x872ba,0x872c0},
-        {0x589a6,0x589ba},{0x79e02,0x79e38},{0x43a64,0x43acc},{0x5879a,0x587b5},{0x8aa20,0x8aa2d},{0x8acc0,0x8ace7}}};
+    constexpr std::array<std::pair<DWORD,DWORD>,13> spans{{
+        {0x6398a,0x6399e},{0x8a351,0x8a3cf},{0x8ac59,0x8ac64},{0x874ca,0x874d0},
+        {0x58b66,0x58b79},{0x7a012,0x7a048},{0x43a24,0x43a8c},{0x5895a,0x58975},
+        {0x8ac64,0x8ac71},{0x8af01,0x8af28},{0x62f0d,0x62f14},{0x8a8b0,0x8a8d7},{0x8b362,0x8b388}}};
     for(auto [start,end]:spans){auto off=start-0x1000+0x400;
         if(end<=start||off+end-start>file.size()||!region(b+start,end-start,module,false,true)||std::memcmp(b+start,file.data()+off,end-start)!=0){REX::WARN("LeanSF compatibility: menu reference code mismatch; extra features inactive");return;}}
-    if(!region(b+cfg,0x550,module,true)||!region(b+inspect,8,module,true)||!region(b+leanOrig,8,module,true)||!region(b+rowStep,16,module,true)||!region(b+grid,3,module,true)||!region(b+leanThunk,1,module,false,true)){
+    if(!region(b+cfg,0x54c,module,true)||!region(b+inspect,8,module,true)||!region(b+leanOrig,8,module,true)||!region(b+rowStep,16,module,true)||!region(b+grid,3,module,true)||!region(b+leanThunk,1,module,false,true)){
         REX::WARN("LeanSF compatibility: menu data layout mismatch; extra features inactive");return;}
     mod.store(b,std::memory_order_release);
     REX::INFO("LeanSF compatibility: reviewed menu state adapter ready (Favorites hook waits for LeanSF initialization)");

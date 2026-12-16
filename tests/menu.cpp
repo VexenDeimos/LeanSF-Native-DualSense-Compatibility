@@ -56,6 +56,15 @@ int main(){
     b.modify=0x8000;b.layout=0x100;assert(prompt("DONE","R",b)==0x8000&&prompt("LAYOUT","MMB",b)==0x100);
     assert(glyphSupported(0x4000)&&glyphSupported(0x40)&&glyphSupported(8)&&!glyphSupported(0)&&!glyphSupported(0x4001));
     assert(prompt("SELECT","NOT LMB",b)==0);
+    // LeanSF 2.7.2 inline payment prompts use the original Select, Back and Modify edges.
+    Bindings confirm;
+    assert(prompt("PAY","LMB",confirm)==0x1000);
+    assert(prompt("REVERT","RMB",confirm)==0x2000);
+    assert(prompt("KEEP EDITING","R",confirm)==0x4000);
+    confirm.select=0x8000;confirm.back=0x100;confirm.modify=0x200;
+    assert(prompt("PAY","LMB",confirm)==0x8000);
+    assert(prompt("REVERT","RMB",confirm)==0x100);
+    assert(prompt("KEEP EDITING","R",confirm)==0x200);
     // D-pad activity wins over incidental PC movement, held state cannot
     // cause an input-mode change, a new PC key can take over immediately.
     PromptMode mode;
