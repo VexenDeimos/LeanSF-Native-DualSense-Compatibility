@@ -1,6 +1,7 @@
 #include "RE/Starfield.h"
 #include "SFSE/SFSE.h"
 #include "MenuBridge.h"
+#include "LeanBuilds.h"
 #include "MenuPolicy.h"
 #include "PromptOverlay.h"
 #include <array>
@@ -12,10 +13,8 @@
 #undef ERROR
 namespace leancompat {
 namespace {
-// Exact LeanSF 2.7.2 binary reference. See docs/binary-reference.md.
-constexpr DWORD cfg=0x14d720, padEnabled=0x14d87c, left=0x14d880,right=0x14d884,adsOnly=0x14d888,adsAt=0x14d88c;
-constexpr DWORD inspect=0x14de66,modOn=0x14de6d,boxOn=0x14de67,confirm=0x14df8f,grid=0x14df8d,wheel=0x14def8,rowStep=0x14deec;
-constexpr DWORD leanOrig=0x14df48,leanThunk=0x8a320;
+// The immutable reviewed profile is published with mod's release store.
+const LeanBuild* layoutRef=nullptr;
 constexpr DWORD gameSlot=0x4d095a8,gameThunk=0x1ebeff0;
 using Handler=void(*)(void*,const void*);
 std::atomic<std::uint8_t*> mod{nullptr};
@@ -23,7 +22,6 @@ std::atomic<Handler> chain{nullptr},game{nullptr},sneakOriginal{nullptr};
 std::atomic<bool> sneakActive{false};
 // Exact, version-pinned MSVC std::function target for ModUI::Frame's
 // [in] { Tick(in); } task only. Slot 2 is its void(void) invocation.
-constexpr DWORD tickVtable=0x1036e8,tickInvoke=0x93710;
 using TickCall=void(*)(void*);
 std::atomic<TickCall> originalTick{nullptr};
 std::atomic<bool> tickActive{false};
@@ -58,7 +56,7 @@ template<class T>T read(const void* p){T x{};std::memcpy(&x,p,sizeof x);return x
 bool flag(std::uint8_t* b,DWORD r){return _InterlockedCompareExchange8(reinterpret_cast<volatile char*>(b+r),0,0)!=0;}
 LONG atom32(std::uint8_t* b,DWORD r){return InterlockedCompareExchange(reinterpret_cast<volatile LONG*>(b+r),0,0);}
 float atomicFloat(std::uint8_t* b,DWORD r){auto bits=atom32(b,r);float f;std::memcpy(&f,&bits,4);return f;}
-Bindings binds(std::uint8_t* b){return {read<int>(b+cfg+0x51c),read<int>(b+cfg+0x524),read<int>(b+cfg+0x528),read<int>(b+cfg+0x548)};}
+Bindings binds(std::uint8_t* b){return {read<int>(b+layoutRef->modify),read<int>(b+layoutRef->select),read<int>(b+layoutRef->back),read<int>(b+layoutRef->layout)};}
 bool foreground(){DWORD pid{};GetWindowThreadProcessId(GetForegroundWindow(),&pid);return pid==GetCurrentProcessId();}
 bool recent(){auto s=stamp.load(std::memory_order_acquire);return s&&GetTickCount64()-s<=300;}
 void favorites(void* self,const void* ev){
@@ -74,11 +72,11 @@ void favorites(void* self,const void* ev){
     }
     if(!mask){original(self,ev);return;}
     const bool down=read<float>(static_cast<const std::byte*>(ev)+0x48)>0;
-    const bool enabled=read<unsigned char>(b+padEnabled)!=0;
-    const bool inInspect=flag(b,inspect), modifying=flag(b,modOn)||flag(b,boxOn);
-    const float threshold=read<float>(b+adsAt);
+    const bool enabled=read<unsigned char>(b+layoutRef->padEnabled)!=0;
+    const bool inInspect=flag(b,layoutRef->inspect), modifying=flag(b,layoutRef->modOn)||flag(b,layoutRef->boxOn);
+    const float threshold=read<float>(b+layoutRef->adsAt);
     const bool aiming=std::isfinite(threshold)&&lt.load(std::memory_order_relaxed)/255.f>=threshold;
-    const bool wants=foreground()&&shouldBlock(mask,read<int>(b+left),read<int>(b+right),read<unsigned char>(b+adsOnly)!=0,aiming,inInspect,modifying,enabled);
+    const bool wants=foreground()&&shouldBlock(mask,read<int>(b+layoutRef->left),read<int>(b+layoutRef->right),read<unsigned char>(b+layoutRef->adsOnly)!=0,aiming,inInspect,modifying,enabled);
     auto& capture=captures[std::countr_zero(static_cast<unsigned>(mask))];
     if(capture.handle(down,wants)){
         static unsigned logs=0;if(down&&logs++<8)REX::INFO("LeanSF compatibility: Favorites swallowed (mask {:#x}, modify {})",mask,modifying);
@@ -101,10 +99,10 @@ void sneak(void* self,const void* ev){
     auto& capture=sneakCaptures[std::countr_zero(static_cast<unsigned>(mask))];
     const auto snap=backSnapshot.load(std::memory_order_acquire);
     const auto generation=static_cast<std::uint32_t>(snap>>32);
-    const bool native=recent()&&foreground()&&read<unsigned char>(b+padEnabled)!=0;
+    const bool native=recent()&&foreground()&&read<unsigned char>(b+layoutRef->padEnabled)!=0;
     const bool owned=native&&(static_cast<unsigned>(snap)&static_cast<unsigned>(mask))!=0;
     const bool physicalDown=(static_cast<unsigned>(snap>>16)&static_cast<unsigned>(mask))!=0;
-    const bool modifying=flag(b,modOn)||flag(b,boxOn);
+    const bool modifying=flag(b,layoutRef->modOn)||flag(b,layoutRef->boxOn);
     const bool wants=native&&modifying&&(binds(b).back&mask)!=0;
     if(!native&&down){capture={};original(self,ev);return;}
     if(capture.handle(down,wants,generation,owned,physicalDown)){
@@ -139,7 +137,7 @@ void tryHook(std::uint8_t* b){
     auto* p=exe+gameSlot;
     if(!region(p,8,h)||!region(exe+gameThunk,1,h,false,true))return;
     auto slot=reinterpret_cast<void* volatile*>(p);
-    auto expect=static_cast<void*>(b+leanThunk), actual=*slot;
+    auto expect=static_cast<void*>(b+layoutRef->leanThunk), actual=*slot;
     if(hookActive.load(std::memory_order_acquire)){
         if(actual==reinterpret_cast<void*>(&favorites))return;
         hookActive.store(false,std::memory_order_release);
@@ -149,7 +147,7 @@ void tryHook(std::uint8_t* b){
         if(actual!=exe+gameThunk){static bool warned=false;if(!warned){warned=true;REX::WARN("LeanSF compatibility: Favorites slot owned by an unreviewed handler; leaving it untouched");}}
         return;
     }
-    auto vanilla=read<void*>(b+leanOrig);
+    auto vanilla=read<void*>(b+layoutRef->leanOrig);
     if(vanilla!=exe+gameThunk){REX::WARN("LeanSF compatibility: LeanSF original Favorites pointer not the reviewed game handler; inactive");return;}
     DWORD old{};if(!VirtualProtect(p,8,PAGE_READWRITE,&old))return;
     chain.store(reinterpret_cast<Handler>(expect),std::memory_order_release);game.store(reinterpret_cast<Handler>(vanilla),std::memory_order_release);
@@ -185,15 +183,16 @@ PCActivity pcActivity(){
 // indices change when selecting/backing out of a category; a later task can
 // otherwise let newly repurposed text fields render a keyboard frame.
 void reconcileUI(std::uint8_t* b){
-    const bool inInspect=flag(b,inspect);
-    const bool modifying=flag(b,modOn);
-    if(modifying){const bool current=read<unsigned char>(b+grid)!=0;
+    const bool inInspect=flag(b,layoutRef->inspect);
+    const bool modifying=flag(b,layoutRef->modOn);
+    if(modifying){const bool current=read<unsigned char>(b+layoutRef->grid)!=0;
         if(uiHadModify&&current!=uiGrid)REX::INFO("LeanSF compatibility: actual layout changed to {}",current?"grid":"one row");
         uiGrid=current;
     }
     uiHadModify=modifying;
     if(inInspect||uiHadInspect){
-        updatePrompts(inInspect&&recent()&&padMode.load()&&foreground(),binds(b));
+        updatePrompts(inInspect&&recent()&&padMode.load()&&foreground()&&
+            read<unsigned char>(b+layoutRef->padEnabled)!=0,binds(b));
     }
     uiHadInspect=inInspect;
 }
@@ -209,12 +208,12 @@ bool installTickHook(std::uint8_t* b,std::span<const std::uint8_t> file){
     // Frame constructs this exact callable, passes it to AddTask, and the
     // callable's invocation thunk tail-jumps to Tick. Verify the live code
     // against the already SHA256-verified image; no instructions are written.
-    constexpr std::array<std::pair<DWORD,DWORD>,4> spans{{
-        {0x58bfb,0x58c02},{0x58c79,0x58c7e},{0x842a0,0x842b8},{0x93710,0x93719}}};
-    for(auto [start,end]:spans){auto off=start-0x1000+0x400;
-        if(off+end-start>file.size()||!region(b+start,end-start,h,false,true)||std::memcmp(b+start,file.data()+off,end-start)!=0)return false;}
-    auto* table=b+tickVtable;
-    constexpr std::array<DWORD,6> methods{0x92840,0x92840,tickInvoke,0x95bd0,0x92df0,0x94630};
+    for(auto [start,end]:layoutRef->tickChecks){auto off=start-0x1000+0x400;
+        if(start<0x1000||end<=start||end>layoutRef->imageSize||off+end-start>file.size()||
+           !region(b+start,end-start,h,false,true)||std::memcmp(b+start,file.data()+off,end-start)!=0)return false;}
+    auto* table=b+layoutRef->tickVtable;
+    const auto& methods=layoutRef->methods;
+    const auto tickInvoke=methods[2];
     if(!region(table,methods.size()*sizeof(void*),h))return false;
     for(std::size_t i=0;i<methods.size();++i)
         if(read<void*>(table+i*sizeof(void*))!=b+methods[i]||!region(b+methods[i],1,h,false,true))return false;
@@ -248,18 +247,31 @@ void scheduleUI(std::uint8_t* b,ULONGLONG now,bool inInspect){
     }catch(...){taskPending.store(false);}
 }
 }
-void prepareMenu(HMODULE module,std::span<const std::uint8_t> file) noexcept {
+void prepareMenu(HMODULE module,std::span<const std::uint8_t> file,const LeanBuild& build) noexcept {
     auto* b=reinterpret_cast<std::uint8_t*>(module);
     // These reviewed instructions have RIP-relative references, no absolute relocations.
     // Compare the live spans that establish handler, state, cursor and wheel semantics.
-    constexpr std::array<std::pair<DWORD,DWORD>,13> spans{{
-        {0x6398a,0x6399e},{0x8a351,0x8a3cf},{0x8ac59,0x8ac64},{0x874ca,0x874d0},
-        {0x58b66,0x58b79},{0x7a012,0x7a048},{0x43a24,0x43a8c},{0x5895a,0x58975},
-        {0x8ac64,0x8ac71},{0x8af01,0x8af28},{0x62f0d,0x62f14},{0x8a8b0,0x8a8d7},{0x8b362,0x8b388}}};
-    for(auto [start,end]:spans){auto off=start-0x1000+0x400;
-        if(end<=start||off+end-start>file.size()||!region(b+start,end-start,module,false,true)||std::memcmp(b+start,file.data()+off,end-start)!=0){REX::WARN("LeanSF compatibility: menu reference code mismatch; extra features inactive");return;}}
-    if(!region(b+cfg,0x54c,module,true)||!region(b+inspect,8,module,true)||!region(b+leanOrig,8,module,true)||!region(b+rowStep,16,module,true)||!region(b+grid,3,module,true)||!region(b+leanThunk,1,module,false,true)){
-        REX::WARN("LeanSF compatibility: menu data layout mismatch; extra features inactive");return;}
+    for(auto [start,end]:build.menuChecks){
+        const auto off=start-0x1000+0x400;
+        if(start<0x1000||end<=start||end>build.imageSize||off+end-start>file.size()||
+           !region(b+start,end-start,module,false,true)||std::memcmp(b+start,file.data()+off,end-start)!=0){
+            REX::WARN("LeanSF compatibility: menu reference code mismatch at {:#x}, extra features inactive",start);
+            return;
+        }
+    }
+    const auto valid=[&](Rva r,std::size_t n){
+        return r && r<=build.imageSize-n && region(b+r,n,module,true);
+    };
+    for(auto r:{build.padEnabled,build.adsOnly,build.inspect,build.modOn,build.boxOn,build.confirm,build.grid}){
+        if(!valid(r,1)){REX::WARN("LeanSF compatibility: invalid menu flag {:#x}",r);return;}
+    }
+    for(auto r:{build.left,build.right,build.adsAt,build.modify,build.select,build.back,build.layout,
+                build.layoutMode,build.rowStep,build.wheel}){
+        if(r%4||!valid(r,4)){REX::WARN("LeanSF compatibility: invalid menu field {:#x}",r);return;}
+    }
+    if(!valid(build.leanOrig,8)||!region(b+build.leanThunk,1,module,false,true)){
+        REX::WARN("LeanSF compatibility: original Favorites callback unavailable");return;}
+    layoutRef=&build;
     mod.store(b,std::memory_order_release);
     REX::INFO("LeanSF compatibility: reviewed menu state adapter ready (Favorites hook waits for LeanSF initialization)");
     if(!installTickHook(b,file))REX::WARN("LeanSF compatibility: synchronous prompt callback unavailable; using previous periodic fallback");
@@ -274,7 +286,7 @@ void menuSample(const std::optional<Pad>& p) noexcept {
         // Sample PC transitions at UI cadence, but record native edges on every
         // HID sample (including those between UI updates).
         PCActivity pc;
-        const bool inInspect=flag(b,inspect);
+        const bool inInspect=flag(b,layoutRef->inspect);
         if(inInspect||hadInspect){if(now>=nextPC){nextPC=now+16;pc=pcActivity();}}
         else {haveKeys=false;haveCursor=false;}
         const bool controllerPrompts=promptMode.update(now,p.has_value(),changed,pc.edge,pc.moved);
@@ -282,11 +294,11 @@ void menuSample(const std::optional<Pad>& p) noexcept {
         if(inInspect&&wasController!=controllerPrompts)
             REX::INFO("LeanSF compatibility: prompt input source {} (native edge {}, PC edge {}, cursor movement {})",controllerPrompts?"DualSense":"keyboard/mouse",changed,pc.edge,pc.moved);
         const auto binding=binds(b);
-        const bool menuActive=flag(b,modOn)||flag(b,boxOn);
-        const bool enabled=read<unsigned char>(b+padEnabled)!=0&&foreground();
+        const bool menuActive=flag(b,layoutRef->modOn)||flag(b,layoutRef->boxOn);
+        const bool enabled=read<unsigned char>(b+layoutRef->padEnabled)!=0&&foreground();
         if(p){
             backGesture.update(p->buttons,binding.back,menuActive,enabled);
-            const int mode=read<int>(b+cfg+0x538);
+            const int mode=read<int>(b+layoutRef->layoutMode);
             if(inInspect&&(binding.layout!=lastLayoutBinding||mode!=lastLayoutMode)){
                 lastLayoutBinding=binding.layout;lastLayoutMode=mode;
                 REX::INFO("LeanSF compatibility: loaded Layout binding {:#x}, Inspect layout mode {}",binding.layout,mode);
@@ -297,11 +309,11 @@ void menuSample(const std::optional<Pad>& p) noexcept {
         backSnapshot.store((static_cast<std::uint64_t>(backGesture.generation)<<32)|(static_cast<std::uint64_t>(backGesture.prev&0xffff)<<16)|static_cast<unsigned>(backGesture.owned&0xffff),std::memory_order_release);
         lastPad=p;
         if(p){tryHook(b);try{trySneakHook();}catch(...){static bool warned=false;if(!warned){warned=true;REX::WARN("LeanSF compatibility: Sneak relocation unavailable; crouch guard inactive");}}}
-        const bool modifying=inInspect&&flag(b,modOn)&&!flag(b,boxOn)&&!read<unsigned char>(b+confirm);
+        const bool modifying=inInspect&&flag(b,layoutRef->modOn)&&!flag(b,layoutRef->boxOn)&&!read<unsigned char>(b+layoutRef->confirm);
         int reserved=binding.modify|binding.select|binding.back|binding.layout;
-        const float row=atomicFloat(b,rowStep);int cols=std::isfinite(row)&&row>=1&&row<=128?static_cast<int>(row):0;
-        const int n=edges.update(p?p->buttons:0,p&&hookActive.load()&&modifying&&foreground()&&read<unsigned char>(b+padEnabled),cols,reserved);
-        if(n){InterlockedExchangeAdd(reinterpret_cast<volatile LONG*>(b+wheel),n);static unsigned logs=0;if(logs++<8)REX::INFO("LeanSF compatibility: modify D-pad step {} (grid stride {})",n,cols);}
+        const float row=atomicFloat(b,layoutRef->rowStep);int cols=std::isfinite(row)&&row>=1&&row<=128?static_cast<int>(row):0;
+        const int n=edges.update(p?p->buttons:0,p&&hookActive.load()&&modifying&&foreground()&&read<unsigned char>(b+layoutRef->padEnabled),cols,reserved);
+        if(n){InterlockedExchangeAdd(reinterpret_cast<volatile LONG*>(b+layoutRef->wheel),n);static unsigned logs=0;if(logs++<8)REX::INFO("LeanSF compatibility: modify D-pad step {} (grid stride {})",n,cols);}
         scheduleUI(b,now,inInspect);
     }catch(...){REX::WARN("LeanSF compatibility: menu sample failed; original input preserved");}
 }

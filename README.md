@@ -1,8 +1,17 @@
 # LeanSF Native DualSense Compatibility
 
-**v1.0.2 | LeanSF 2.7.2 compatibility**
+**v1.0.3 | LeanSF 2.9.0 and 2.7.2**
 
-Standalone SFSE companion plugin for [Manual Leaning And Weapon Inspect (LeanSF)](https://www.nexusmods.com/starfield/mods/18955) 2.7.2. Adds native DualSense and DualSense Edge input, PlayStation prompts, and context-aware weapon modification controls without replacing the original mod. SAD is optional for native USB; native Bluetooth requires [Starfield Advanced DualSense (SAD)](https://github.com/VexenDeimos/Starfield-Advanced-DualSense).
+Standalone SFSE companion plugin for [Manual Lean - Shoulder Swap - Weapon Inspect And Modify](https://www.nexusmods.com/starfield/mods/18955). Adds native DualSense and DualSense Edge input, PlayStation prompts, and context-aware weapon modification controls without replacing the original mod. SAD is optional for native USB; native Bluetooth requires [Starfield Advanced DualSense (SAD)](https://github.com/VexenDeimos/Starfield-Advanced-DualSense).
+
+## LeanSF 2.9.0
+
+The Modify menu and payment bar show PlayStation glyphs for supported single-button bindings. With default controls, both Select and Pay show Cross. Using a keyboard or mouse restores LeanSF’s own prompts.
+
+- Aim at an eligible edge with L2 to use the new cover lean. In third person, aim over low cover while crouched to rise and release L2 to crouch again. LeanSF controls edge detection, arrows and movement.
+- Shoulder switching is experimental and off by default. To try it, set `bEnabled=1` under the existing `[ShoulderSwap]` section in LeanSF.ini. With the original lean-switch settings, aim and lean Left or Right to select the side. Leave `bFirstPerson=1` for first-person switching.
+- Showcase mode remains optional. LeanSF handles free swapping when `[Inspect] bShowcase=1`. Leave it at 0 to test the regular payment prompts.
+- This update adds no companion INI or new hotkey and makes no edits to your original settings.
 
 ## Features
 
@@ -22,7 +31,7 @@ Standalone SFSE companion plugin for [Manual Leaning And Weapon Inspect (LeanSF)
 - Starfield 1.16.244.0 (Steam runtime tested in this project)
 - Matching Starfield Script Extender (SFSE)
 - Address Library for SFSE Plugins
-- Original LeanSF 2.7.2 and its requirements
+- Original LeanSF 2.9.0 or 2.7.2 and its requirements
 - DualSense or DualSense Edge, with Steam Input and controller emulation disabled
 - SAD only for native Bluetooth support
 
@@ -59,26 +68,29 @@ The original mod leaves the controller Layout button unassigned. To enable it, e
 iModifyLayout=0x0200
 ```
 
-This assigns R1 and enables the R1 prompt. Leave `[Inspect] iModifyLayout=1` for icon mode (0 selects the old ring menu). The Layout action switches available parts of the selected category between one row and a grid; the category row does not change. On a short parts list both layouts can look identical. If unbound, the original MMB (middle mouse button) prompt is retained. The companion never silently edits the INI. Other supported free single-button assignments can be used.
+R1 switches the parts list between a single row and a grid. The category row stays in place, and short parts lists can look identical in both layouts. In 2.9.0, LeanSF can hide the Layout prompt when it has no controller binding.
 
-## LeanSF 2.7.2 confirmation controls
+Keep `iModifyLayout=1` under `[Inspect]` for icon mode. This setting has a different purpose from the identically named R1 binding under `[Controller]`. To start in grid view, set `iModifyIconStyle=2` under `[Inspect]`. LeanSF remembers the last view you select.
+
+If an update to the original mod replaces your INI, restore your preferred settings in the new file. Version 2.9.0 handles heavy weapon mirroring automatically and no longer uses `bHeavyWeapons`.
+
+## Confirmation controls
 
 The original mod now defaults to an inline confirmation prompt when leaving modification with changes. With the original default controller bindings, Cross pays, Circle reverts, and Square keeps editing. The companion maps these prompts using the original configured bindings. If you prefer the original message box, set `[Inspect] iModifyConfirm=1` in LeanSF.ini. No INI changes are required solely to update this companion; retain the optional R1 setting above if you use it.
 
-## Validation and known limitations
+## Tested configurations
 
-- v1.0.2 updates the exact binary references for LeanSF 2.7.2, including the moved Layout binding and menu callback. The portable input, menu policy and SAD mapping tests, and the new binary reference checks passed offline. Windows compilation and in-game regression tests for this version are pending. The following hardware results refer to earlier builds with LeanSF 2.7.1.
+The v1.0.3 test build passed all 28 in-game checks. This included 11 over USB, 11 over Bluetooth with SAD and 6 additional checks. The [test record](docs/validation-v1.0.3.md) lists the individual results. The release uses the same controller and gameplay code.
 
-- Internal SAD Build 5 testing passed all seven targeted checks on each of USB and Bluetooth with DualSense Edge, including mapped inspection and StarPhone coexistence. All 15 standalone USB regression checks passed on the v1.0.1 release DLL with SAD absent. The optional mapping interface is part of SAD v0.10.0 development and is not required for standalone USB operation.
+## Known limitations
 
-- The final development build v0.1.5 passed user-reported live testing with the standard DualSense without SAD, and with SAD and DualSense Edge. Cross/Circle and D-pad glyph flicker and Back/crouch overlap were reported resolved. The v1.0.1 release DLL passed native USB, Bluetooth through SAD, and DSX Xbox 360 emulation testing.
-- The R1 input and actual grid/row state transitions were verified in v0.1.4 logs. The tested Grendel's short part lists did not show a visible layout difference. A visibly multi-row list was not independently verified.
-- Bluetooth decoding is covered by portable tests and was hardware-tested with SAD Build 5 and DualSense Edge. Xbox/XInput hardware testing is outside scope; an available real/virtual XInput device takes precedence over the synthetic state scoped to LeanSF.
-- Only the exact reviewed LeanSF 2.7.2 DLL and Starfield runtime are supported. Unknown binaries leave the patch inactive. Other hook ownership may prevent the contextual hooks from activating. The synchronous glyph hook falls back to periodic reconciliation if its verified slot is unavailable.
-- D-pad navigation moves one step per press; holding does not repeat. Custom D-pad assignments for modify/select/back/layout take precedence. Payment decisions and transactions remain under the original UI's control. Multi-button/unsupported bindings retain original prompts. Pure relative mouse movement may not switch prompts reliably until a PC key or mouse button is used.
-- Opening Favorites during ordinary inspection may end inspection (original behavior). The original middle mouse button perspective conflict is not addressed by this controller patch.
+- Only the reviewed 2.9.0 and 2.7.2 DLLs are supported. The companion stays inactive with 2.8.0 and other unrecognized builds.
+- A real or virtual Xbox controller takes priority over the native DualSense path. Connect one DualSense and disable controller emulation.
+- D-pad navigation moves one step per press. Custom directions assigned to Modify, Select, Back or Layout take priority. Unsupported and multi-button assignments retain their original prompts.
+- Moving the mouse alone may leave controller prompts visible until a mouse click or key press.
+- Opening Favorites during ordinary inspection may end inspection. A conflicting plugin can prevent the contextual input guards from activating.
 
-Log: `Documents/My Games/Starfield/SFSE/Logs/LeanSF_DualSenseCompatibility.log`. If reporting an issue, include this log, original `LeanSF.log`, game/mod versions, controller model, connection type, and whether SAD is enabled.
+For troubleshooting, include `LeanSF_DualSenseCompatibility.log` and `LeanSF.log` from `Documents/My Games/Starfield/SFSE/Logs`, along with your controller model, connection type, game and mod versions, and whether SAD is enabled.
 
 ## Build from source
 
@@ -90,4 +102,4 @@ See [BUILD_RELEASE.md](BUILD_RELEASE.md) for reproducible build instructions and
 - VexenDeimos: native DualSense compatibility
 - CommonLibSF, SFSE and Address Library contributors
 
-This is an independent companion project, not an official update to LeanSF.
+This is an independent companion project by VexenDeimos.

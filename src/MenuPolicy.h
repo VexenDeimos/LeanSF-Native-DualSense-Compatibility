@@ -86,9 +86,30 @@ struct PromptMode {
     }
 };
 struct Bindings {int modify=0x4000,select=0x1000,back=0x2000,layout=0;};
+// Native pad text from LeanSF 2.9.0. Match the current single-button mask
+// before replacing a label. Leave composite or unknown prompts on screen.
+constexpr std::string_view padLabel(int bit) noexcept {
+    switch(bit){
+    case 0x1000:return "A"; case 0x2000:return "B";
+    case 0x4000:return "X"; case 0x8000:return "Y";
+    case 0x100:return "LB"; case 0x200:return "RB";
+    case 0x40:return "LS"; case 0x80:return "RS";
+    case 1:return "UP"; case 2:return "DOWN";
+    case 4:return "LEFT"; case 8:return "RIGHT";
+    case 16:return "START"; case 32:return "VIEW";
+    default:return {};
+    }
+}
 constexpr int prompt(std::string_view action,std::string_view key,Bindings b) noexcept {
-    if((action=="SELECT"||action=="PAY")&&key=="LMB")return b.select;
-    if((action=="BACK"||action=="REVERT")&&key=="RMB")return b.back;
+    if(key.empty())return 0;
+    if(action=="SELECT"||action=="PAY")
+        return key=="LMB"||key==padLabel(b.select)?b.select:0;
+    if(action=="BACK"||action=="REVERT")
+        return key=="RMB"||key==padLabel(b.back)?b.back:0;
+    // Modify and layout also have user-configurable keyboard keys. Exclude
+    // adjacent actions when a key disappears or a field gets recycled.
+    if(key=="SELECT"||key=="PAY"||key=="BACK"||key=="REVERT"||key=="MODIFY"||
+       key=="DONE"||key=="KEEP EDITING"||key=="LAYOUT")return 0;
     if(action=="MODIFY"||action=="DONE"||action=="KEEP EDITING")return b.modify;
     if(action=="LAYOUT")return b.layout;
     return 0;

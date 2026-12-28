@@ -2,6 +2,7 @@
 #include "Hid.h"
 #include "SadMappedButtons.h"
 #include "MenuBridge.h"
+#include "LeanBuilds.h"
 #include <Xinput.h>
 #include <bcrypt.h>
 #include <array>
@@ -16,10 +17,6 @@
 namespace {
 using GetState=DWORD(WINAPI*)(DWORD,XINPUT_STATE*);
 static_assert(sizeof(XINPUT_STATE)==16);
-constexpr char expected[]="5f62a2ae9f7e416205b8eb80076696199b0a515107790bc93cdc80e044b6c5fc";
-constexpr std::size_t fileSize=1390592;
-constexpr DWORD imageSize=0x166000,iat=0xdc718,importRva=0x141ddc,thunkRva=0x142688,nameRva=0x1429f0,stubRva=0xcfd2d;
-constexpr std::array<unsigned char,6> stub={0xff,0x25,0xe5,0xc9,0x00,0x00};
 std::atomic<GetState> original{nullptr};
 std::atomic<bool> installed{false};
 struct Runtime {std::mutex lock;leancompat::Hid input;leancompat::Packet packet;std::uint32_t lastMapped{};};
@@ -87,10 +84,16 @@ bool install(){
     std::array<wchar_t,32768> path{};auto len=GetModuleFileNameW(mod,path.data(),static_cast<DWORD>(path.size()));
     if(!len||len>=path.size())return false;
     std::ifstream f(std::filesystem::path(path.data()),std::ios::binary|std::ios::ate);
-    if(!f||f.tellg()!=static_cast<std::streamoff>(fileSize)){REX::WARN("LeanSF compatibility: unreviewed file size; inactive");return false;}
-    std::vector<std::uint8_t> bytes(fileSize);f.seekg(0);if(!f.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))return false;
+    const auto length=static_cast<std::streamoff>(f.tellg());
+    if(!f||length<=0||!leancompat::knownSize(static_cast<std::size_t>(length))){REX::WARN("LeanSF compatibility: unreviewed file size; inactive");return false;}
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(length));f.seekg(0);if(!f.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))return false;
     auto hash=sha256(bytes);REX::INFO("LeanSF compatibility: original SHA256 {}",hash);
-    if(hash!=expected){REX::WARN("LeanSF compatibility: unreviewed DLL; inactive");return false;}
+    const auto* profile=leancompat::identify(bytes.size(),hash);
+    if(!profile){REX::WARN("LeanSF compatibility: unreviewed DLL; inactive");return false;}
+    REX::INFO("LeanSF compatibility: identified LeanSF {}",profile->version);
+    const auto iat=profile->iat, importRva=profile->importRva, thunkRva=profile->thunkRva;
+    const auto nameRva=profile->nameRva, stubRva=profile->stubRva, imageSize=profile->imageSize;
+    const auto stub=profile->stub();
     auto base=reinterpret_cast<std::uint8_t*>(mod);
     if(!region(base,4096,mod))return false;
     auto dos=reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
@@ -110,8 +113,8 @@ bool install(){
     auto prev=InterlockedCompareExchangePointer(slot,reinterpret_cast<void*>(&translated),reinterpret_cast<void*>(byName));
     DWORD ignored{};if(!VirtualProtect(const_cast<void**>(slot),sizeof(void*),old,&ignored))REX::WARN("LeanSF compatibility: could not restore IAT protection");
     if(prev!=reinterpret_cast<void*>(byName)){REX::WARN("LeanSF compatibility: IAT changed; inactive");return false;}
-    leancompat::prepareMenu(mod,bytes);
-    installed.store(true,std::memory_order_release);REX::INFO("LeanSF compatibility: verified LeanSF 2.7.2; scoped XInput bridge ACTIVE; no executable code patched");return true;
+    leancompat::prepareMenu(mod,bytes,*profile);
+    installed.store(true,std::memory_order_release);REX::INFO("LeanSF compatibility: v1.0.3 verified LeanSF {} | scoped XInput bridge ACTIVE",profile->version);return true;
 }
 void message(SFSE::MessagingInterface::Message* m){
     if(!m||(m->type!=SFSE::MessagingInterface::kPostLoad&&m->type!=SFSE::MessagingInterface::kPostDataLoad)||installed.load(std::memory_order_acquire))return;

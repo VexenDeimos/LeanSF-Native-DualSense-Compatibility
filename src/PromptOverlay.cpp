@@ -105,6 +105,7 @@ void updatePrompts(bool show,Bindings bindings){
     }
     if(!show)return;
     unsigned drawn=0;
+    bool sawNativeKey=false;
     // The source reuses labels by index, so sort by actual on-screen position.
     std::stable_sort(labels.begin(),labels.end(),[](const Label& a,const Label& b){return a.x<b.x;});
     std::vector<bool> keep(labels.size(),false);
@@ -113,11 +114,19 @@ void updatePrompts(bool show,Bindings bindings){
         if(k.x<=a.x||std::abs(a.y-k.y)>20)continue;
         int bit=prompt(a.text,k.text,bindings);
         if(!glyphSupported(bit))continue;
-        if(drawKey(root,k,bit)){keep[i+1]=true;++drawn;++i;}
+        if(drawKey(root,k,bit)){
+            if((a.text=="SELECT"||a.text=="PAY"||a.text=="BACK"||a.text=="REVERT")&&
+               k.text==padLabel(bit))sawNativeKey=true;
+            keep[i+1]=true;++drawn;++i;
+        }
     }
     // Labels can be recycled for a different action, menu level, or regular text.
     // Restore only the fields with our own child; never change unrelated alpha.
     for(std::size_t i=0;i<labels.size();++i)if(!keep[i])restore(labels[i].w,labels[i].tf);
+    static bool reportedNative=false;
+    if(sawNativeKey&&!reportedNative){
+        reportedNative=true;REX::INFO("LeanSF compatibility: native controller menu labels translated to PlayStation glyphs");
+    }
     static bool logged=false;if(drawn&&!logged){logged=true;REX::INFO("LeanSF compatibility: persistent native PlayStation prompt glyphs ACTIVE ({} prompts)",drawn);}
 }
 }

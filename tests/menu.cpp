@@ -1,3 +1,7 @@
+// Keep runtime checks enabled in releasedbg and release builds.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include "MenuPolicy.h"
 #include <cassert>
 #include <iostream>
@@ -56,6 +60,35 @@ int main(){
     b.modify=0x8000;b.layout=0x100;assert(prompt("DONE","R",b)==0x8000&&prompt("LAYOUT","MMB",b)==0x100);
     assert(glyphSupported(0x4000)&&glyphSupported(0x40)&&glyphSupported(8)&&!glyphSupported(0)&&!glyphSupported(0x4001));
     assert(prompt("SELECT","NOT LMB",b)==0);
+    // 2.9.0 can draw native pad labels in place of mouse labels on any redraw.
+    const Bindings defaults;
+    assert(prompt("SELECT","A",defaults)==0x1000);
+    assert(prompt("BACK","B",defaults)==0x2000);
+    assert(prompt("PAY","A",defaults)==0x1000);
+    assert(prompt("REVERT","B",defaults)==0x2000);
+    assert(prompt("DONE","X",defaults)==0x4000);
+    assert(prompt("KEEP EDITING","X",defaults)==0x4000);
+    assert(prompt("MODIFY","X",defaults)==0x4000);
+    assert(prompt("LAYOUT","RB",defaults)==0);
+    assert(prompt("SELECT","B",defaults)==0);
+    assert(prompt("REVERT","A",defaults)==0);
+    assert(prompt("SELECT","A+X",defaults)==0);
+    assert(prompt("PAY","",defaults)==0);
+    assert(prompt("SHOWCASE MODE  /  FREE","A",defaults)==0);
+    assert(prompt("BACK","DONE",defaults)==0);
+    assert(prompt("MODIFY","SELECT",defaults)==0);
+    assert(prompt("DONE","",defaults)==0);
+    assert(prompt("LAYOUT","BACK",Bindings{0x4000,0x1000,0x2000,0x0200})==0);
+    constexpr struct {int id;const char* label;} buttonNames[]{
+        {0x1000,"A"},{0x2000,"B"},{0x4000,"X"},{0x8000,"Y"},{0x100,"LB"},{0x200,"RB"},
+        {0x40,"LS"},{0x80,"RS"},{1,"UP"},{2,"DOWN"},{4,"LEFT"},{8,"RIGHT"},{16,"START"},{32,"VIEW"}};
+    for(auto [mask,key]:buttonNames){
+        Bindings controls{mask,mask,mask,mask};
+        for(auto action:{"SELECT","BACK","PAY","REVERT","MODIFY","DONE","KEEP EDITING","LAYOUT"})
+            assert(prompt(action,key,controls)==mask);
+        assert(prompt("SELECT","LMB",controls)==mask);
+        assert(prompt("REVERT","RMB",controls)==mask);
+    }
     // LeanSF 2.7.2 inline payment prompts use the original Select, Back and Modify edges.
     Bindings confirm;
     assert(prompt("PAY","LMB",confirm)==0x1000);

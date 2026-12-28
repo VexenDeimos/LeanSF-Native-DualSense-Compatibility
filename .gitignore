@@ -2,3 +2,7 @@
 build/
 *.dll
 *.pdb
+
+build-backups/
+/Build-LeanSFCompatibility-v1.0.3-Test1.ps1
+__pycache__/
